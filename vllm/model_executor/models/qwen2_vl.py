@@ -54,6 +54,7 @@ from vllm.distributed import utils as dist_utils
 from vllm.logger import init_logger
 from vllm.model_executor.layers.activation import QuickGELU
 from vllm.model_executor.layers.conv import Conv3dLayer
+from vllm.model_executor.layers.fused_qwen2_vl import apply_fused_patch_embed
 from vllm.model_executor.layers.linear import (
     ColumnParallelLinear,
     RowParallelLinear,
@@ -546,6 +547,21 @@ class Qwen2VisionPatchEmbed(nn.Module):
         )
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
+        # Use Triton kernel if on GPU and FP16
+        if x.is_cuda and x.dtype == torch.float16:
+            # Cache the reshaped weight to avoid re-doing it every step
+            if not hasattr(self, "_triton_weight_cache"):
+                 w = self.proj.weight
+                 self._triton_weight_cache = w.view(w.shape[0], -1).t().contiguous()
+            
+            return apply_fused_patch_embed(
+                x, 
+                self._triton_weight_cache, 
+                self.temporal_patch_size, 
+                self.patch_size
+            )
+
+        # Fallback for CPU / other dtypes
         L, C = x.shape
         x = x.view(L, -1, self.temporal_patch_size, self.patch_size, self.patch_size)
         x = self.proj(x).view(L, self.embed_dim)
