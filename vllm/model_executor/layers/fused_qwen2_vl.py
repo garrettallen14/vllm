@@ -9,7 +9,7 @@ from vllm.triton_utils import tl, triton
         triton.Config({'BLOCK_M': 64,  'BLOCK_N': 128, 'BLOCK_K': 32}, num_stages=4, num_warps=4),
         triton.Config({'BLOCK_M': 128, 'BLOCK_N': 64,  'BLOCK_K': 32}, num_stages=4, num_warps=4),
     ],
-    key=['n_patches', 'out_ch']
+    key=['out_ch']
 )
 @triton.jit
 def _fused_patch_embed_kernel(
